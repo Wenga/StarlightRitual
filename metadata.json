@@ -1,0 +1,5 @@
+{
+  "name": "VOID",
+  "description": "An immersive Zi Wei Dou Shu oracle experience controlled by celestial gestures.",
+  "requestFramePermissions": ["camera"]
+}
