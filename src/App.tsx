@@ -37,7 +37,7 @@ class Particle {
     }
 
     // Smooth interpolation to target
-    const easing = isFist && targetPos && targetNineOffset ? 0.2 : 0.1;
+    const easing = isFist && targetPos && targetNineOffset ? 0.15 : 0.1;
     this.currentX += (tx - this.currentX) * easing;
     this.currentY += (ty - this.currentY) * easing;
   }
@@ -101,7 +101,7 @@ class StaticStar {
       tx = this.wx + cameraX + screenWidth / 2;
       ty = this.wy + cameraY + screenHeight / 2;
     }
-    const easing = isFist && targetPos && targetNineOffset ? 0.18 : 0.1;
+    const easing = isFist && targetPos && targetNineOffset ? 0.14 : 0.1;
     this.currentX += (tx - this.currentX) * easing;
     this.currentY += (ty - this.currentY) * easing;
   }
