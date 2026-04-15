@@ -37,8 +37,9 @@ class Particle {
     }
 
     // Smooth interpolation to target
-    this.currentX += (tx - this.currentX) * 0.1;
-    this.currentY += (ty - this.currentY) * 0.1;
+    const easing = isFist && targetPos && targetNineOffset ? 0.2 : 0.1;
+    this.currentX += (tx - this.currentX) * easing;
+    this.currentY += (ty - this.currentY) * easing;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
@@ -100,8 +101,9 @@ class StaticStar {
       tx = this.wx + cameraX + screenWidth / 2;
       ty = this.wy + cameraY + screenHeight / 2;
     }
-    this.currentX += (tx - this.currentX) * 0.1;
-    this.currentY += (ty - this.currentY) * 0.1;
+    const easing = isFist && targetPos && targetNineOffset ? 0.18 : 0.1;
+    this.currentX += (tx - this.currentX) * easing;
+    this.currentY += (ty - this.currentY) * easing;
   }
 
   draw(ctx: CanvasRenderingContext2D) {
@@ -424,15 +426,12 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sensorCanvasRef = useRef<HTMLCanvasElement>(null);
   const webcamRef = useRef<Webcam>(null);
-  const gesture = useHandTracking(webcamRef, sensorCanvasRef);
+  const { gesture, gestureRef } = useHandTracking(webcamRef, sensorCanvasRef);
   const [dimensions, setDimensions] = useState({ width: window.innerWidth, height: window.innerHeight });
   const instancesRef = useRef<ConstellationInstance[]>([]);
   const staticStarsRef = useRef<StaticStar[]>([]);
   const purpleParticlesRef = useRef<PurpleParticle[]>([]);
   const cameraRef = useRef({ x: 0, y: 0 });
-
-  const gestureRef = useRef(gesture);
-  useEffect(() => { gestureRef.current = gesture; }, [gesture]);
 
   // Initialize constellations, static stars, and purple particles
   useEffect(() => {
@@ -472,6 +471,9 @@ export default function App() {
   const digitNineOffsets = useMemo(() => generateDigitNineOffsets(1), []);
   const digitOneOffsets = useMemo(() => generateDigitOneOffsets(1), []);
   const digitZeroOffsets = useMemo(() => generateDigitZeroOffsets(1), []);
+  const [hasStarted, setHasStarted] = useState(false);
+  const [launchCountdown, setLaunchCountdown] = useState(3);
+  const palmHoldStartRef = useRef<number | null>(null);
 
   const [isAnyFocused, setIsAnyFocused] = useState(false);
   const isAnyFocusedRef = useRef(false);
@@ -480,6 +482,48 @@ export default function App() {
   const [hasGatheredCurrent, setHasGatheredCurrent] = useState(false);
   const hasGatheredCurrentRef = useRef(false);
   const lastFocusedStarRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (hasStarted) {
+      return;
+    }
+
+    if (!gesture.handDetected) {
+      palmHoldStartRef.current = null;
+      setLaunchCountdown(3);
+      return;
+    }
+
+    if (palmHoldStartRef.current === null) {
+      palmHoldStartRef.current = performance.now();
+      setLaunchCountdown(3);
+    }
+
+    let animationFrameId = 0;
+
+    const tick = () => {
+      if (palmHoldStartRef.current === null) {
+        return;
+      }
+
+      const elapsed = performance.now() - palmHoldStartRef.current;
+      const remainingSeconds = Math.max(0, Math.ceil((3000 - elapsed) / 1000));
+
+      setLaunchCountdown(remainingSeconds === 0 ? 1 : remainingSeconds);
+
+      if (elapsed >= 3000) {
+        setHasStarted(true);
+        setLaunchCountdown(0);
+        return;
+      }
+
+      animationFrameId = requestAnimationFrame(tick);
+    };
+
+    animationFrameId = requestAnimationFrame(tick);
+
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [gesture.handDetected, hasStarted]);
 
   // Animation loop
   useEffect(() => {
@@ -512,7 +556,7 @@ export default function App() {
         moveSpeed *= 0.45;
       }
       
-      if (!gestureRef.current.isFist) {
+      if (hasStarted && !gestureRef.current.isFist) {
         // Horizontal movement
         if (gestureRef.current.handX < edgeThreshold) {
           // Hand on left edge -> Move camera right (reveal right) -> cameraX decreases
@@ -579,7 +623,7 @@ export default function App() {
         setIsPurpleStarVisible(anyVisible);
       }
 
-      const isGathering = gestureRef.current.isFist && focusedParticle !== null;
+      const isGathering = hasStarted && gestureRef.current.isFist && focusedParticle !== null;
       
       // If we are gathering, mark it as gathered
       if (isGathering && !hasGatheredCurrentRef.current) {
@@ -619,7 +663,7 @@ export default function App() {
     
     animationFrameId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [dimensions, digitNineOffsets, digitOneOffsets, digitZeroOffsets]);
+  }, [dimensions, digitNineOffsets, digitOneOffsets, digitZeroOffsets, hasStarted]);
 
   return (
     <div className="relative w-full h-screen bg-[#02041a] overflow-hidden font-sans text-[#F4EAE2]">
@@ -634,52 +678,79 @@ export default function App() {
 
       {/* Instructions removed */}
 
+      <AnimatePresence>
+        {!hasStarted && (
+          <motion.div
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.8, ease: 'easeOut' }}
+            className="absolute inset-0 z-40 flex items-center justify-center bg-[radial-gradient(circle_at_top,rgba(44,56,116,0.2),transparent_35%),linear-gradient(180deg,rgba(2,4,26,0.94),rgba(2,4,26,0.98))] px-6"
+          >
+            <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-white/5 px-6 pt-6 pb-52 shadow-[0_25px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:px-8 sm:pt-8 sm:pb-60">
+              <p className="whitespace-pre-line text-center text-sm leading-7 text-[#F4EAE2]/88 sm:text-base sm:leading-8">
+                {'Some dates are written in the stars.\n\nFind the three hidden stars.\nEach reveals a number.\n\nPut them in the order that matters most,\nand the answer will find you.\n\nOpen your palm to the sky.\nHold it still for 3 seconds...\nthen begin finding the stars.'}
+              </p>
+
+              <div className="mt-8 flex flex-col items-center gap-4">
+                <p className="text-center text-[0.68rem] uppercase tracking-[0.35em] text-[#E8C9B9]/80">
+                  {gesture.handDetected
+                    ? `Hold steady... ${launchCountdown}`
+                    : 'Place your hand in front of the camera'}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Gesture Sensor (Webcam Preview) */}
-      <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2">
-        <div className="h-10 flex items-end justify-center">
-          <AnimatePresence mode="wait">
-            {!isAnyFocused || (hasGatheredCurrent && !gesture.isFist) ? (
-              <motion.div
-                key="move"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.5 }}
-                className="text-[0.6rem] uppercase tracking-[0.4em] opacity-40 text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] leading-relaxed"
-              >
-                {isPurpleStarVisible ? 'Move toward the brightest star until it flashes.' : <>Open your palm.<br />Move the stars to find the 3 brightest.</>}
-              </motion.div>
-            ) : gesture.isFist ? (
-              <motion.div
-                key="continue"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.5 }}
-                className="text-[0.6rem] uppercase tracking-[0.4em] text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] glow-text-focused"
-              >
-                Open your palm to continue
-              </motion.div>
-            ) : (
-              <motion.div
-                key="gather"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -5 }}
-                transition={{ duration: 0.5 }}
-                className="text-[0.6rem] uppercase tracking-[0.4em] text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] glow-text-focused"
-              >
-                Close your fist—gather stars.
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-        <div className="relative w-24 h-24 rounded-full overflow-hidden glass-panel border border-white/10 p-1 shadow-[0_0_30px_rgba(232,201,185,0.1)]">
+      <div className={`${hasStarted ? 'fixed bottom-10 left-1/2 -translate-x-1/2 z-30' : 'absolute left-1/2 top-1/2 z-50 -translate-x-1/2 translate-y-36 sm:translate-y-40'} flex flex-col items-center gap-2`}>
+        {hasStarted && (
+          <div className="h-10 flex items-end justify-center">
+            <AnimatePresence mode="wait">
+              {!isAnyFocused || (hasGatheredCurrent && !gesture.isFist) ? (
+                <motion.div
+                  key="move"
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.5 }}
+                  className="text-[0.6rem] uppercase tracking-[0.4em] opacity-40 text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] leading-relaxed"
+                >
+                  {isPurpleStarVisible ? 'Move toward the brightest star until it flashes.' : <>Open your palm.<br />Move the stars to find the 3 brightest.</>}
+                </motion.div>
+              ) : gesture.isFist ? (
+                <motion.div
+                  key="continue"
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.5 }}
+                  className="text-[0.6rem] uppercase tracking-[0.4em] text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] glow-text-focused"
+                >
+                  Open your palm to continue
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="gather"
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.5 }}
+                  className="text-[0.6rem] uppercase tracking-[0.4em] text-[#E8C9B9] pointer-events-none text-center pl-[0.4em] glow-text-focused"
+                >
+                  Close your fist—gather stars.
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+        <div className={`${hasStarted ? 'relative w-24 h-24 rounded-full p-1' : 'relative h-44 w-44 rounded-[1.75rem] p-2'} overflow-hidden glass-panel border border-white/10 shadow-[0_0_30px_rgba(232,201,185,0.1)]`}>
           <Webcam
             ref={webcamRef}
             audio={false}
             mirrored={true}
-            className="w-full h-full object-cover grayscale opacity-20 brightness-50"
+            className={`${hasStarted ? 'w-full h-full opacity-20 brightness-50' : 'h-full w-full rounded-[1.25rem] opacity-40 brightness-75'} object-cover grayscale`}
             videoConstraints={{ width: 640, height: 480, facingMode: "user" }}
             onUserMedia={() => {}}
             onUserMediaError={(err) => console.error("Webcam error:", err)}
@@ -694,23 +765,54 @@ export default function App() {
           />
           <canvas
             ref={sensorCanvasRef}
-            width={96}
-            height={96}
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none opacity-60"
-            style={{ transform: 'scaleX(-1)' }} // Mirror the canvas to match webcam
+            width={hasStarted ? 96 : 176}
+            height={hasStarted ? 96 : 176}
+            className={`${hasStarted ? 'absolute inset-0 w-full h-full opacity-60' : 'absolute inset-2 h-[calc(100%-1rem)] w-[calc(100%-1rem)] rounded-[1.25rem] opacity-80'} object-cover pointer-events-none`}
+            style={{ transform: 'scaleX(-1)' }}
           />
           <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-            {gesture.isFist ? (
-              <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="w-10 h-10 rounded-full bg-[#E8C9B9]/20 border border-[#E8C9B9]/40 flex items-center justify-center">
-                <Sparkles size={14} className="text-[#E8C9B9]" />
-              </motion.div>
+            {hasStarted ? (
+              gesture.isFist ? (
+                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="w-10 h-10 rounded-full bg-[#E8C9B9]/20 border border-[#E8C9B9]/40 flex items-center justify-center">
+                  <Sparkles size={14} className="text-[#E8C9B9]" />
+                </motion.div>
+              ) : (
+                <div className="w-8 h-8 rounded-full border border-white/10 animate-pulse" />
+              )
             ) : (
-              <div className="w-8 h-8 rounded-full border border-white/10 animate-pulse" />
+              <div className="flex h-20 w-20 items-center justify-center rounded-full border border-[#E8C9B9]/35 bg-[#E8C9B9]/10 backdrop-blur-sm">
+                <AnimatePresence mode="wait">
+                  {gesture.handDetected ? (
+                    <motion.span
+                      key={`countdown-${launchCountdown}`}
+                      initial={{ opacity: 0, scale: 0.7 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 1.15 }}
+                      transition={{ duration: 0.25 }}
+                      className="text-3xl font-light text-[#F4EAE2]"
+                    >
+                      {launchCountdown}
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="prompt"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="px-4 text-center text-[0.6rem] uppercase tracking-[0.35em] text-[#E8C9B9]"
+                    >
+                      Show hand
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </div>
             )}
           </div>
-          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5">
-            <span className="text-[0.35rem] uppercase tracking-[0.4em] text-[#F4EAE2]/30">Sensor</span>
-          </div>
+          {hasStarted && (
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5">
+              <span className="text-[0.35rem] uppercase tracking-[0.4em] text-[#F4EAE2]/30">Sensor</span>
+            </div>
+          )}
         </div>
       </div>
 

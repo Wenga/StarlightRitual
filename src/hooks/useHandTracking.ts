@@ -5,6 +5,8 @@ import Webcam from 'react-webcam';
 
 export interface GestureState {
   isFist: boolean;
+  isOpenPalm: boolean;
+  handDetected: boolean;
   handSize: number; // Normalized size of the hand
   swipeVelocity: number; // Positive for right, negative for left
   handX: number; // 0-1
@@ -15,11 +17,23 @@ export function useHandTracking(
   webcamRef: React.RefObject<Webcam | null>,
   canvasRef: React.RefObject<HTMLCanvasElement | null>
 ) {
-  const [gesture, setGesture] = useState<GestureState>({ isFist: false, handSize: 0.2, swipeVelocity: 0, handX: 0.5, handY: 0.5 });
+  const initialGestureState: GestureState = {
+    isFist: false,
+    isOpenPalm: false,
+    handDetected: false,
+    handSize: 0.2,
+    swipeVelocity: 0,
+    handX: 0.5,
+    handY: 0.5,
+  };
+  const [gesture, setGesture] = useState<GestureState>(initialGestureState);
+  const gestureRef = useRef<GestureState>(initialGestureState);
   const handsRef = useRef<Hands | null>(null);
   const lastHandX = useRef<number | null>(null);
   const lastTime = useRef<number>(Date.now());
+  const lastUiUpdateTime = useRef<number>(0);
   const fistFrames = useRef<number>(0);
+  const openPalmFrames = useRef<number>(0);
 
   useEffect(() => {
     const hands = new Hands({
@@ -56,11 +70,14 @@ export function useHandTracking(
       }
 
       let isFist = false;
+      let isOpenPalm = false;
+      let handDetected = false;
       let handSize = 0.2;
       let handX = 0.5;
       let handY = 0.5;
 
       if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        handDetected = true;
         // Use the first hand for position and fist detection
         const landmarks = results.multiHandLandmarks[0];
         const wrist = landmarks[0];
@@ -84,6 +101,14 @@ export function useHandTracking(
         }
         isFist = fistFrames.current >= 3;
 
+        const isOpenPalmNow = foldedFingers <= 1;
+        if (isOpenPalmNow) {
+          openPalmFrames.current = Math.min(openPalmFrames.current + 1, 5);
+        } else {
+          openPalmFrames.current = Math.max(openPalmFrames.current - 1, 0);
+        }
+        isOpenPalm = openPalmFrames.current >= 3;
+
         handX = landmarks[9].x;
         handY = landmarks[9].y;
 
@@ -92,6 +117,9 @@ export function useHandTracking(
         const p0 = landmarks[0];
         const p9 = landmarks[9];
         handSize = Math.sqrt(Math.pow(p9.x - p0.x, 2) + Math.pow(p9.y - p0.y, 2));
+      } else {
+        fistFrames.current = 0;
+        openPalmFrames.current = 0;
       }
 
       const currentTime = Date.now();
@@ -105,13 +133,30 @@ export function useHandTracking(
       lastHandX.current = handX;
       lastTime.current = currentTime;
 
-      setGesture(prev => ({ 
-        isFist, 
+      const previousGesture = gestureRef.current;
+      const nextGesture = {
+        isFist,
+        isOpenPalm,
+        handDetected,
         handSize,
-        swipeVelocity: prev.swipeVelocity * 0.8 + velocity * 0.2,
+        swipeVelocity: previousGesture.swipeVelocity * 0.8 + velocity * 0.2,
         handX,
         handY
-      }));
+      };
+
+      gestureRef.current = nextGesture;
+
+      const now = performance.now();
+      const shouldUpdateUi =
+        now - lastUiUpdateTime.current > 50 ||
+        previousGesture.isFist !== nextGesture.isFist ||
+        previousGesture.isOpenPalm !== nextGesture.isOpenPalm ||
+        previousGesture.handDetected !== nextGesture.handDetected;
+
+      if (shouldUpdateUi) {
+        lastUiUpdateTime.current = now;
+        setGesture(nextGesture);
+      }
     });
 
     handsRef.current = hands;
@@ -143,5 +188,5 @@ export function useHandTracking(
     };
   }, [webcamRef]);
 
-  return gesture;
+  return { gesture, gestureRef };
 }
